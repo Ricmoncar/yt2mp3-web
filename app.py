@@ -179,6 +179,9 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def ip(self):
+        real = self.headers.get("X-Real-Client")  # set by the Cloudflare Worker in front
+        if real:
+            return real.strip()
         fwd = self.headers.get("X-Forwarded-For")
         return (fwd.split(",")[0].strip() if fwd else self.client_address[0])
 
@@ -250,7 +253,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, {"id": job_id})
 
 
-if __name__ == "__main__":
+def serve(host="0.0.0.0", port=PORT):
     threading.Thread(target=sweeper, daemon=True).start()
-    print(f"listening on {PORT}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    print(f"listening on {host}:{port}", flush=True)
+    ThreadingHTTPServer((host, port), Handler).serve_forever()
+
+
+if __name__ == "__main__":
+    serve(os.environ.get("HOST", "0.0.0.0"))
