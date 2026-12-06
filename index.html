@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YT to MP3</title>
+<meta name="description" content="Paste a YouTube link, get an MP3. No ads.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23e0434d'/><path d='M12 9v11.5a3.5 3.5 0 1 0 2 3.2V13h7V9z' fill='white'/></svg>">
+<style>
+  :root {
+    --bg: #16161b; --card: #1f1f26; --field: #2a2a33; --line: #34343f;
+    --text: #eeeef2; --dim: #9a9aa8; --accent: #e0434d; --accent2: #ff6b74; --good: #5fd38d;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: radial-gradient(1200px 600px at 50% -10%, #2a1a22 0%, var(--bg) 60%);
+    color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; align-items: center; justify-content: center; padding: 24px;
+  }
+  main { width: 100%; max-width: 560px; }
+  h1 { font-size: 34px; margin: 0 0 4px; letter-spacing: -0.5px; display: flex; align-items: center; gap: 12px; }
+  h1 .logo { width: 40px; height: 40px; border-radius: 10px; background: var(--accent); display: grid; place-items: center; }
+  .sub { color: var(--dim); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 20px; box-shadow: 0 20px 60px #0006; }
+  .row { display: flex; gap: 10px; }
+  input[type=text] {
+    flex: 1; min-width: 0; background: var(--field); border: 1px solid var(--line); color: var(--text);
+    border-radius: 10px; padding: 14px 14px; font-size: 16px; outline: none;
+  }
+  input[type=text]:focus { border-color: var(--accent); }
+  button {
+    border: 0; border-radius: 10px; font-size: 16px; font-weight: 700; cursor: pointer; padding: 0 20px;
+    background: var(--accent); color: white; transition: background .15s, transform .05s;
+  }
+  button:hover { background: var(--accent2); }
+  button:active { transform: translateY(1px); }
+  button:disabled { background: #55555f; cursor: default; }
+  .opts { display: flex; align-items: center; gap: 10px; margin-top: 14px; color: var(--dim); font-size: 14px; flex-wrap: wrap; }
+  .seg { display: inline-flex; background: var(--field); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .seg label { padding: 6px 12px; cursor: pointer; color: var(--dim); }
+  .seg input { display: none; }
+  .seg input:checked + span { color: var(--text); }
+  .seg label:has(input:checked) { background: #3a3a46; }
+  .paste { background: transparent; color: var(--dim); border: 1px solid var(--line); padding: 6px 12px; font-weight: 600; font-size: 14px; margin-left: auto; }
+  .paste:hover { background: var(--field); color: var(--text); }
+  .status { margin-top: 18px; display: none; }
+  .status.show { display: block; }
+  .what { display: flex; justify-content: space-between; font-size: 14px; color: var(--dim); margin-bottom: 6px; }
+  .bar { height: 8px; background: var(--field); border-radius: 99px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .3s; }
+  .bar.busy i { width: 40% !important; animation: slide 1.1s ease-in-out infinite; }
+  @keyframes slide { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
+  .result { margin-top: 18px; display: none; align-items: center; gap: 12px; background: var(--field); border-radius: 12px; padding: 12px 14px; }
+  .result.show { display: flex; }
+  .result .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .result a { background: var(--good); color: #0c2416; text-decoration: none; font-weight: 800; padding: 10px 16px; border-radius: 9px; white-space: nowrap; }
+  .err { margin-top: 14px; color: var(--accent2); display: none; }
+  .err.show { display: block; }
+  .history { margin-top: 18px; display: grid; gap: 8px; }
+  .history .result { display: flex; margin: 0; }
+  footer { color: #66666f; font-size: 13px; text-align: center; margin-top: 18px; }
+  @media (max-width: 480px) {
+    h1 { font-size: 28px; }
+    .row { flex-direction: column; }
+    button.go { padding: 14px; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1><span class="logo"><svg width="22" height="22" viewBox="0 0 24 24"><path d="M9 3v12.3A4 4 0 1 0 11 18.8V8h7V3z" fill="white"/></svg></span>YT to MP3</h1>
+  <p class="sub">Paste a YouTube link, get an MP3. No ads, no popups.</p>
+  <div class="card">
+    <form class="row" id="form">
+      <input type="text" id="url" placeholder="https://www.youtube.com/watch?v=..." autocomplete="off" spellcheck="false" inputmode="url">
+      <button class="go" id="go" type="submit">Convert</button>
+    </form>
+    <div class="opts">
+      Quality
+      <div class="seg" id="q">
+        <label><input type="radio" name="q" value="320" checked><span>320</span></label>
+        <label><input type="radio" name="q" value="256"><span>256</span></label>
+        <label><input type="radio" name="q" value="192"><span>192</span></label>
+        <label><input type="radio" name="q" value="128"><span>128</span></label>
+      </div>
+      kbps
+      <button class="paste" id="paste" type="button">Paste</button>
+    </div>
+    <div class="status" id="status">
+      <div class="what"><span id="what">Starting</span><span id="pct"></span></div>
+      <div class="bar" id="bar"><i id="fill"></i></div>
+    </div>
+    <div class="err" id="err"></div>
+    <div class="history" id="history"></div>
+  </div>
+  <footer>One video at a time, up to 3 hours long. Files are deleted after 15 minutes.</footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const form = $("form"), url = $("url"), go = $("go");
+const WORDS = { queued: "Waiting for a free spot", starting: "Starting", downloading: "Downloading", converting: "Converting to MP3" };
+
+$("paste").onclick = async () => {
+  try { url.value = (await navigator.clipboard.readText()).trim(); url.focus(); } catch { url.focus(); }
+};
+
+function showErr(text) { $("err").textContent = text; $("err").classList.toggle("show", !!text); }
+
+function addResult(id, title, name) {
+  const row = document.createElement("div");
+  row.className = "result show";
+  const t = document.createElement("div");
+  t.className = "t"; t.textContent = title || name || "audio"; t.title = t.textContent;
+  const a = document.createElement("a");
+  a.href = "api/file/" + id; a.textContent = "Download"; a.download = name || "";
+  row.append(t, a);
+  $("history").prepend(row);
+  a.click();
+}
+
+form.onsubmit = async e => {
+  e.preventDefault();
+  const link = url.value.trim();
+  if (!link) return url.focus();
+  showErr("");
+  go.disabled = true; go.textContent = "Working";
+  $("status").classList.add("show");
+  $("what").textContent = "Starting"; $("pct").textContent = "";
+  $("bar").classList.add("busy");
+  const kbps = document.querySelector("input[name=q]:checked").value;
+  try {
+    const r = await fetch("api/convert", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: link, kbps }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "Something went wrong.");
+    url.value = "";
+    await watch(j.id);
+  } catch (err) {
+    showErr(err.message);
+  }
+  $("status").classList.remove("show");
+  go.disabled = false; go.textContent = "Convert";
+};
+
+async function watch(id) {
+  for (;;) {
+    await new Promise(r => setTimeout(r, 900));
+    const r = await fetch("api/job/" + id, { cache: "no-store" });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "Lost track of that one.");
+    if (j.state === "done") return addResult(id, j.title, j.name);
+    if (j.state === "error") throw new Error(j.error || "Something went wrong.");
+    $("what").textContent = WORDS[j.state] || "Working";
+    const downloading = j.state === "downloading" && j.progress > 0;
+    $("bar").classList.toggle("busy", !downloading);
+    $("fill").style.width = downloading ? j.progress + "%" : "";
+    $("pct").textContent = downloading ? j.progress + "%" : "";
+  }
+}
+</script>
+</body>
+</html>

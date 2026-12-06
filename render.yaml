@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: yt2mp3
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "7860"

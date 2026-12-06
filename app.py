@@ -1,0 +1,236 @@
+"""YT to MP3, web version. One video link in, one MP3 out. Runs on a Hugging Face Docker Space (port 7860).
+
+Plain standard-library HTTP server plus yt-dlp. Jobs live in memory and their files in a temp folder; both are
+dropped after KEEP_SECONDS.
+"""
+import json
+import os
+import re
+import shutil
+import tempfile
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import quote, urlparse
+
+import yt_dlp
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+WORK = os.path.join(tempfile.gettempdir(), "yt2mp3")
+os.makedirs(WORK, exist_ok=True)
+PORT = int(os.environ.get("PORT", "7860"))
+FFMPEG = os.environ.get("FFMPEG_DIR") or None
+KEEP_SECONDS = 15 * 60
+MAX_SECONDS = 3 * 60 * 60  # longest video we take
+MAX_RUNNING = 3
+PER_IP_PER_HOUR = 30
+QUALITIES = {"320", "256", "192", "128"}
+
+jobs = {}
+lock = threading.Lock()
+slots = threading.Semaphore(MAX_RUNNING)
+recent = {}  # ip -> [timestamps]
+
+YT_HOSTS = ("youtube.com", "youtu.be", "music.youtube.com", "m.youtube.com", "www.youtube.com")
+
+
+def js_runtimes():
+    for name in ("deno", "node", "bun"):
+        if shutil.which(name):
+            return {name: {}}
+    return None
+
+
+def clean_link(link):
+    link = (link or "").strip()
+    if not re.match(r"^https?://", link):
+        link = "https://" + link
+    host = (urlparse(link).hostname or "").lower()
+    if not any(host == h or host.endswith("." + h) for h in YT_HOSTS):
+        return None
+    return link
+
+
+def allowed(ip):
+    now = time.time()
+    with lock:
+        times = [t for t in recent.get(ip, []) if now - t < 3600]
+        if len(times) >= PER_IP_PER_HOUR:
+            recent[ip] = times
+            return False
+        times.append(now)
+        recent[ip] = times
+        return True
+
+
+def short_error(err):
+    text = str(err)
+    low = text.lower()
+    if "sign in to confirm" in low or "not a bot" in low:
+        return "YouTube is blocking this server right now. Try again later."
+    if "private video" in low:
+        return "That video is private."
+    if "video unavailable" in low or "not available" in low:
+        return "That video isn't available."
+    if "too long" in low or "duration" in low:
+        return "That video is too long (3 hours max)."
+    text = re.sub(r"\x1b\[[0-9;]*m", "", text).replace("ERROR: ", "")
+    return text[:220]
+
+
+def run(job_id, link, kbps):
+    job = jobs[job_id]
+    folder = os.path.join(WORK, job_id)
+    os.makedirs(folder, exist_ok=True)
+
+    def hook(d):
+        if d.get("status") == "downloading":
+            total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+            if total:
+                job["progress"] = round(100 * d.get("downloaded_bytes", 0) / total)
+            job["state"] = "downloading"
+        elif d.get("status") == "finished":
+            job["state"] = "converting"
+            job["progress"] = 100
+
+    def too_long(info, *, incomplete):
+        dur = info.get("duration")
+        if dur and dur > MAX_SECONDS:
+            return "The video is too long"
+        return None
+
+    opts = {
+        "format": "bestaudio/best",
+        "outtmpl": os.path.join(folder, "%(title).150B.%(ext)s"),
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+        "progress_hooks": [hook],
+        "match_filter": too_long,
+        "writethumbnail": True,
+        "postprocessors": [
+            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": kbps},
+            {"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"},
+            {"key": "FFmpegMetadata"},
+            {"key": "EmbedThumbnail"},
+        ],
+    }
+    if FFMPEG:
+        opts["ffmpeg_location"] = FFMPEG
+    rt = js_runtimes()
+    if rt:
+        opts["js_runtimes"] = rt
+
+    with slots:
+        job["state"] = "starting"
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(link, download=True)
+            job["title"] = info.get("title") or "audio"
+            mp3s = [f for f in os.listdir(folder) if f.lower().endswith(".mp3")]
+            if not mp3s:
+                raise RuntimeError("too long" if (info.get("duration") or 0) > MAX_SECONDS else "No MP3 came out.")
+            job["file"] = os.path.join(folder, mp3s[0])
+            job["name"] = mp3s[0]
+            job["state"] = "done"
+        except Exception as e:  # noqa: BLE001
+            job["state"] = "error"
+            job["error"] = short_error(e)
+
+
+def sweeper():
+    while True:
+        time.sleep(60)
+        now = time.time()
+        with lock:
+            old = [k for k, j in jobs.items() if now - j["made"] > KEEP_SECONDS]
+            for k in old:
+                jobs.pop(k, None)
+        for k in old:
+            shutil.rmtree(os.path.join(WORK, k), ignore_errors=True)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "yt2mp3"
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def ip(self):
+        fwd = self.headers.get("X-Forwarded-For")
+        return (fwd.split(",")[0].strip() if fwd else self.client_address[0])
+
+    def send_json(self, code, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path in ("/", "/index.html"):
+            with open(os.path.join(HERE, "index.html"), "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        m = re.match(r"^/api/job/([0-9a-f]{32})$", path)
+        if m:
+            job = jobs.get(m.group(1))
+            if not job:
+                return self.send_json(404, {"error": "That job expired. Convert it again."})
+            return self.send_json(200, {k: job.get(k) for k in ("state", "progress", "title", "error", "name")})
+        m = re.match(r"^/api/file/([0-9a-f]{32})$", path)
+        if m:
+            job = jobs.get(m.group(1))
+            if not job or job.get("state") != "done" or not os.path.exists(job.get("file", "")):
+                return self.send_json(404, {"error": "That file expired. Convert it again."})
+            size = os.path.getsize(job["file"])
+            name = job["name"]
+            ascii_name = re.sub(r"[^A-Za-z0-9 ._()-]", "_", name)
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Length", str(size))
+            self.send_header("Content-Disposition", f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}")
+            self.end_headers()
+            with open(job["file"], "rb") as f:
+                shutil.copyfileobj(f, self.wfile)
+            return
+        if path == "/health":
+            return self.send_json(200, {"ok": True})
+        self.send_json(404, {"error": "not found"})
+
+    def do_POST(self):
+        if urlparse(self.path).path != "/api/convert":
+            return self.send_json(404, {"error": "not found"})
+        try:
+            length = min(int(self.headers.get("Content-Length", "0")), 4096)
+            data = json.loads(self.rfile.read(length) or b"{}")
+        except (ValueError, json.JSONDecodeError):
+            return self.send_json(400, {"error": "Bad request."})
+        link = clean_link(data.get("url"))
+        if not link:
+            return self.send_json(400, {"error": "That isn't a YouTube link."})
+        kbps = str(data.get("kbps", "320"))
+        if kbps not in QUALITIES:
+            kbps = "320"
+        if not allowed(self.ip()):
+            return self.send_json(429, {"error": "Too many conversions this hour. Try again later."})
+        job_id = uuid.uuid4().hex
+        jobs[job_id] = {"state": "queued", "progress": 0, "made": time.time()}
+        threading.Thread(target=run, args=(job_id, link, kbps), daemon=True).start()
+        self.send_json(200, {"id": job_id})
+
+
+if __name__ == "__main__":
+    threading.Thread(target=sweeper, daemon=True).start()
+    print(f"listening on {PORT}", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
