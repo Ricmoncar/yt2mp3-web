@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YT2MP3</title>
+<meta name="theme-color" content="#030805">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'><rect width='8' height='8' fill='%23020b04'/><rect x='1' y='1' width='6' height='5' fill='%2345c14f'/><rect x='1' y='1' width='6' height='1' fill='%238af27a'/><rect x='2' y='3' width='1' height='1' fill='%23020b04'/><rect x='5' y='3' width='1' height='1' fill='%23020b04'/><rect x='3' y='5' width='2' height='2' fill='%231a5e2c'/></svg>">
+<style>
+@font-face { font-family: Pix; src: url(data:font/woff2;base64,/*FONT*/) format("woff2"); font-display: block; }
+:root {
+  --k: #020b04; --d1: #071a0c; --d2: #0f3a1c; --m1: #1a5e2c; --m2: #2a8a3c;
+  --l1: #45c14f; --l2: #8af27a; --hl: #d4ffc2; --warn: #e8ff6a;
+  --p: 4px;
+}
+* { box-sizing: border-box; }
+html { background: var(--k); }
+body {
+  margin: 0; min-height: 100vh; color: var(--l2); font: 20px/1 Pix, monospace;
+  -webkit-font-smoothing: none; font-smooth: never;
+  display: flex; align-items: center; justify-content: center; padding: 28px 16px;
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 3px, #0002 3px 4px),
+    linear-gradient(to bottom, #0c2a1400 0, #0c2a1400 100%),
+    radial-gradient(circle at 50% 0, #0d3318 0 140px, #0a2712 140px 260px, #071d0d 260px 400px, #05140a 400px 560px, transparent 560px),
+    repeating-conic-gradient(#061209 0 25%, #040c06 0 50%) 0 0 / 4px 4px;
+}
+main { width: 100%; max-width: 480px; display: flex; flex-direction: column; align-items: center; gap: 20px; }
+canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; }
+#tape { width: 320px; height: 200px; filter: drop-shadow(8px 8px 0 #000); transition: filter .3s; }
+#tape.off { filter: drop-shadow(8px 8px 0 #000) grayscale(.6) brightness(.55); }
+h1 {
+  margin: 0; font: 60px/60px Pix, monospace; letter-spacing: 0; height: 60px;
+  background: linear-gradient(#d4ffc2 0 12px, #8af27a 12px 24px, #45c14f 24px 36px, #2a8a3c 36px 48px, #1a5e2c 48px);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 6px 0 #0f3a1c) drop-shadow(6px 6px 0 #000);
+  user-select: none;
+}
+.frame {
+  width: 100%; padding: 20px; background: var(--d1);
+  box-shadow: 0 -4px var(--k), 0 4px var(--k), -4px 0 var(--k), 4px 0 var(--k),
+    inset 4px 4px var(--m1), inset -4px -4px #03100a;
+  filter: drop-shadow(8px 8px 0 #000);
+}
+form { display: flex; gap: 12px; }
+input[type=text] {
+  flex: 1; min-width: 0; height: 52px; border: 0; outline: 0; padding: 0 14px;
+  background: var(--k); color: var(--l2); font: 20px Pix, monospace; caret-color: var(--l2);
+  box-shadow: inset 4px 4px #000, inset -4px -4px var(--d2);
+}
+input[type=text]::placeholder { color: var(--m1); }
+input[type=text]:focus { box-shadow: inset 4px 4px #000, inset -4px -4px var(--m1); }
+button {
+  font: 20px Pix, monospace; border: 0; cursor: pointer; color: var(--k); background: var(--l1);
+  box-shadow: inset 4px 4px var(--l2), inset -4px -4px var(--m1);
+  padding: 0 16px; height: 52px; position: relative; top: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+button:hover { background: #57d661; }
+button:active, button.on:active { top: 2px; box-shadow: inset 4px 4px var(--m1), inset -4px -4px var(--l2); }
+#go { width: 76px; font-size: 30px; text-shadow: 0 3px #8af27a; }
+#go svg { display: block; margin: auto; }
+.row2 { display: flex; align-items: center; gap: 8px; margin-top: 14px; }
+.q { height: 36px; padding: 0 10px; background: var(--d2); color: var(--m2); box-shadow: inset 4px 4px var(--m1), inset -4px -4px #04140a; }
+.q:hover { background: #154a24; color: var(--l1); }
+.q.on { background: var(--l1); color: var(--k); box-shadow: inset 4px 4px var(--l2), inset -4px -4px var(--m1); }
+.unit { color: var(--m2); margin-left: 2px; }
+#paste { margin-left: auto; width: 44px; height: 36px; padding: 0; background: var(--d2); box-shadow: inset 4px 4px var(--m1), inset -4px -4px #04140a; }
+#paste:hover { background: #154a24; }
+#paste svg { display: block; margin: auto; }
+#status { margin-top: 18px; display: none; }
+#status.show { display: block; }
+.what { display: flex; justify-content: space-between; margin-bottom: 10px; color: var(--l1); }
+#bar { display: grid; grid-template-columns: repeat(20, 1fr); gap: 4px; height: 20px; }
+#bar i { background: var(--k); box-shadow: inset 0 4px #000; }
+#bar i.lit { background: var(--l1); box-shadow: inset 0 4px var(--l2), inset 0 -4px var(--m2); }
+#err { margin-top: 16px; color: var(--warn); display: none; line-height: 1.3; }
+#err.show { display: block; }
+#list { display: grid; gap: 10px; margin-top: 18px; }
+#list:empty { display: none; }
+.item { display: flex; align-items: center; gap: 12px; background: var(--k); padding: 8px 8px 8px 14px; box-shadow: inset 4px 4px #000, inset -4px -4px var(--d2); }
+.item .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--l2); }
+.item a { display: block; width: 44px; height: 40px; background: var(--l1); box-shadow: inset 4px 4px var(--l2), inset -4px -4px var(--m1); position: relative; }
+.item a:hover { background: #57d661; }
+.item a:active { top: 2px; box-shadow: inset 4px 4px var(--m1), inset -4px -4px var(--l2); }
+.item a svg { position: absolute; inset: 0; margin: auto; }
+@media (max-width: 440px) {
+  #tape { width: 256px; height: 160px; }
+  h1 { font-size: 40px; line-height: 40px; height: 40px;
+    background: linear-gradient(#d4ffc2 0 8px, #8af27a 8px 16px, #45c14f 16px 24px, #2a8a3c 24px 32px, #1a5e2c 32px);
+    -webkit-background-clip: text; background-clip: text; filter: drop-shadow(0 4px 0 #0f3a1c) drop-shadow(4px 4px 0 #000); }
+  .frame { padding: 14px; }
+  form { gap: 8px; }
+  .q { padding: 0 7px; }
+  .unit { display: none; }
+}
+</style>
+</head>
+<body>
+<main>
+  <canvas id="tape" width="64" height="40"></canvas>
+  <h1>YT2MP3</h1>
+  <div class="frame">
+    <form id="form" autocomplete="off">
+      <input type="text" id="url" placeholder="paste a link" spellcheck="false" inputmode="url" aria-label="YouTube link">
+      <button id="go" type="submit" aria-label="Convert"><svg width="28" height="28" viewBox="0 0 7 7" shape-rendering="crispEdges"><path fill="#020b04" d="M1 0h2v1h1v1h1v1h1v1H5v1H4v1H3v1H1V6h1V5h1V4h1V3H3V2H2V1H1z"/><path fill="#d4ffc2" d="M2 1h1v1H2z"/></svg></button>
+    </form>
+    <div class="row2">
+      <button type="button" class="q on" data-q="320">320</button>
+      <button type="button" class="q" data-q="256">256</button>
+      <button type="button" class="q" data-q="192">192</button>
+      <button type="button" class="q" data-q="128">128</button>
+      <span class="unit">kbps</span>
+      <button type="button" id="paste" aria-label="Paste"><svg width="24" height="28" viewBox="0 0 6 7" shape-rendering="crispEdges"><path fill="#45c14f" d="M0 1h6v6H0z"/><path fill="#8af27a" d="M0 1h6v1H0zM0 1h1v6H0z"/><path fill="#020b04" d="M2 0h2v2H2zM1 3h4v1H1zM1 5h3v1H1z"/></svg></button>
+    </div>
+    <div id="status">
+      <div class="what"><span id="what">STARTING</span><span id="pct"></span></div>
+      <div id="bar"></div>
+    </div>
+    <div id="err"></div>
+    <div id="list"></div>
+  </div>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const ID_RE = /(?:v=|youtu\.be\/|shorts\/|live\/|embed\/)([A-Za-z0-9_-]{11})/;
+const WORDS = { queued: "IN LINE", starting: "STARTING", downloading: "DOWNLOADING", converting: "CONVERTING" };
+let kbps = "320", latest = null, offline = false;
+const started = new Map();  // video id + kbps -> job id
+
+// ---------------------------------------------------------------- the cassette (64 x 40, drawn by hand each frame)
+const cv = $("tape"), cx = cv.getContext("2d"), W = 64, H = 40;
+const img = cx.createImageData(W, H), buf = new Uint32Array(img.data.buffer);
+const C = {};
+for (const [k, hex] of Object.entries({ k: "020b04", d1: "071a0c", d2: "0f3a1c", m1: "1a5e2c", m2: "2a8a3c", l1: "45c14f",
+  l2: "8af27a", hl: "d4ffc2", hl2: "a8e89a", t1: "0c2714", t2: "15391f", t3: "1f5a2c", gl: "16402a", m0: "154d25" })) {
+  const n = parseInt(hex, 16);
+  C[k] = (255 << 24) | ((n & 255) << 16) | (((n >> 8) & 255) << 8) | (n >> 16);
+}
+const px = (x, y, c) => { if (x >= 0 && y >= 0 && x < W && y < H) buf[y * W + x] = c; };
+const rect = (x, y, w, h, c) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) px(i, j, c); };
+const tapeState = { spin: 0, speed: 0, p: 0, shown: 0 };
+
+function drawTape() {
+  buf.fill(0);
+  // body with chamfered corners
+  for (let y = 2; y < 38; y++) for (let x = 2; x < 62; x++) {
+    const cut = Math.min(x - 2, 61 - x, y - 2, 37 - y);
+    const corner = (Math.min(x - 2, 61 - x) + Math.min(y - 2, 37 - y)) < 2;
+    if (corner) continue;
+    let c = C.m1;
+    if (cut === 0) c = C.k;
+    else if (y === 3 || (x === 3 && y < 36)) c = C.l1;
+    else if (y === 4 || x === 4) c = C.m2;
+    else if (y === 36 || x === 60) c = C.d2;
+    else if (y > 25 && ((x + y) % 2 === 0 || y > 31) && (y > 29 || (x % 2 === 0))) c = (y > 33 && (x + y) % 2 === 0) ? C.d2 : C.m0;
+    px(x, y, c);
+  }
+  // little ridges along the top
+  for (let x = 8; x < 56; x += 3) px(x, 3, C.l2);
+  // grips on both sides
+  for (const gx of [5, 57]) for (let gy = 12; gy < 22; gy += 3) { rect(gx, gy, 2, 1, C.d2); rect(gx, gy + 1, 2, 1, C.m2); }
+  // screws
+  for (const [sx, sy] of [[5, 5], [57, 5], [5, 32], [57, 32]]) {
+    rect(sx, sy, 2, 2, C.d2); px(sx, sy, C.l2); px(sx + 1, sy + 1, C.k);
+  }
+  // label
+  rect(8, 6, 48, 19, C.k);
+  rect(9, 7, 46, 17, C.hl);
+  rect(9, 23, 46, 1, C.hl2);
+  rect(54, 7, 1, 17, C.hl2);
+  rect(9, 7, 46, 2, C.l1);
+  rect(9, 7, 46, 1, C.l2);
+  // window
+  const WX = 15, WY = 17, WW = 34, WH = 7;
+  rect(WX - 1, WY - 1, WW + 2, WH + 2, C.m1);
+  rect(WX, WY, WW, WH, C.k);
+  const p = tapeState.shown;
+  const reels = [[23, 20, 3 + 4.6 * (1 - p)], [40, 20, 3 + 4.6 * p]];
+  for (const [rx, ry, R] of reels) {
+    for (let y = WY; y < WY + WH; y++) for (let x = WX; x < WX + WW; x++) {
+      const dx = x + 0.5 - rx, dy = y + 0.5 - ry, d = Math.hypot(dx, dy);
+      if (d > R) continue;
+      let c = (Math.floor(d * 1.3) % 2) ? C.t2 : C.t1;
+      if (d > R - 1) c = (dx + dy < 0) ? C.t3 : C.t2;
+      px(x, y, c);
+    }
+  }
+  // tape running along the bottom of the window
+  rect(WX, WY + WH - 1, WW, 1, C.t2);
+  // hubs with spinning teeth
+  for (const [rx, ry] of reels) {
+    for (let y = ry - 4; y <= ry + 4; y++) for (let x = rx - 4; x <= rx + 4; x++) {
+      const dx = x + 0.5 - rx, dy = y + 0.5 - ry, d = Math.hypot(dx, dy);
+      if (d > 3.3) continue;
+      let c;
+      if (d > 2.4) c = (dx + dy < 0) ? C.l2 : C.l1;
+      else if (d < 0.9) c = C.k;
+      else {
+        const a = Math.atan2(dy, dx) - tapeState.spin;
+        const near = Math.abs(((a % (Math.PI * 2 / 3)) + Math.PI * 2 / 3) % (Math.PI * 2 / 3) - Math.PI / 3);
+        c = near < 0.45 ? C.hl : C.d2;
+      }
+      px(x, y, c);
+    }
+  }
+  // glass glare
+  for (let i = 0; i < 7; i++) { px(WX + 2 + i, WY + 6 - i, C.gl); px(WX + 3 + i, WY + 6 - i, C.gl); }
+  for (let i = 0; i < 4; i++) px(WX + 28 + i, WY + 3 - i, C.gl);
+  rect(WX - 1, WY - 1, WW + 2, 1, C.d2); rect(WX - 1, WY - 1, 1, WH + 2, C.d2);
+  // the head block at the bottom
+  for (let y = 27; y < 38; y++) {
+    const inset = Math.max(0, 30 - y) + 15;
+    for (let x = inset; x < 64 - inset; x++) {
+      let c = C.d2;
+      if (y === 27 || x === inset || x === 63 - inset) c = C.k;
+      else if (y === 28) c = C.m1;
+      px(x, y, c);
+    }
+  }
+  for (const hx of [22, 40]) { rect(hx, 31, 2, 2, C.k); px(hx, 31, C.d1); }
+  for (const hx of [28, 34]) { rect(hx, 30, 2, 3, C.k); px(hx + 1, 32, C.m1); }
+  // outline the head block's base against the body
+  rect(16, 37, 32, 1, C.k);
+  stamp("MP3", 11, 16, C.k, "left"); stamp(kbps, 54, 16, C.m2, "right");
+  cx.putImageData(img, 0, 0);
+}
+// the few letters the label needs, straight from the Pix font's grid
+const GL = {"M":"#...#/##.##/#.#.#/#.#.#/#...#/#...#/#...#","P":"####./#...#/#...#/####./#..../#..../#....","3":"####./....#/....#/.###./....#/....#/####.","0":".###./#...#/#..##/#.#.#/##..#/#...#/.###.","1":"..#../.##../..#../..#../..#../..#../.###.","2":".###./#...#/....#/...#./..#../.#.../#####","4":"...#./..##./.#.#./#..#./#####/...#./...#.","5":"#####/#..../####./....#/....#/#...#/.###.","6":"..##./.#.../#..../####./#...#/#...#/.###.","7":"#####/....#/...#./..#../.#.../.#.../.#...","8":".###./#...#/#...#/.###./#...#/#...#/.###.","9":".###./#...#/#...#/.####/....#/...#./.##.."};
+function stamp(text, x, y, color, align) {
+  const rows = [...text].map(ch => (GL[ch] || "").split("/"));
+  const width = rows.reduce((w, r) => w + (r[0] ? r[0].length + 1 : 0), -1);
+  let gx = align === "right" ? x - width : x;
+  for (const r of rows) {
+    if (!r[0]) continue;
+    r.forEach((line, j) => { for (let i = 0; i < line.length; i++) if (line[i] === "#") px(gx + i, y - 7 + j, color); });
+    gx += r[0].length + 1;
+  }
+}
+
+let lastT = 0;
+function frame(t) {
+  const dt = Math.min(0.05, (t - lastT) / 1000 || 0); lastT = t;
+  tapeState.shown += (tapeState.p - tapeState.shown) * Math.min(1, dt * 6);
+  tapeState.spin += tapeState.speed * dt;
+  drawTape();
+  if (tapeState.speed !== 0 || Math.abs(tapeState.p - tapeState.shown) > 0.002) requestAnimationFrame(frame);
+  else animating = false;
+}
+let animating = false;
+function animate() { if (!animating) { animating = true; lastT = performance.now(); requestAnimationFrame(frame); } }
+drawTape();
+
+// ---------------------------------------------------------------- bar
+const bar = $("bar");
+for (let i = 0; i < 20; i++) bar.appendChild(document.createElement("i"));
+let busyTimer = null, busyPos = 0;
+function setBar(pct) {
+  clearInterval(busyTimer); busyTimer = null;
+  const n = Math.round(pct / 5);
+  [...bar.children].forEach((el, i) => el.classList.toggle("lit", i < n));
+}
+function setBusy() {
+  if (busyTimer) return;
+  busyTimer = setInterval(() => {
+    busyPos = (busyPos + 1) % 24;
+    [...bar.children].forEach((el, i) => el.classList.toggle("lit", i >= busyPos - 4 && i < busyPos));
+  }, 70);
+}
+
+// ---------------------------------------------------------------- converting
+function showErr(t) { $("err").textContent = t || ""; $("err").classList.toggle("show", !!t); }
+
+function setWorking(on) {
+  $("status").classList.toggle("show", on);
+  tapeState.speed = on ? 9 : 0;
+  if (on) { tapeState.p = 0; tapeState.shown = 0; }
+  animate();
+}
+
+async function start() {
+  const link = $("url").value.trim();
+  const m = link.match(ID_RE);
+  if (!m) { if (link) showErr("That isn't a YouTube link."); return; }
+  const key = m[1] + kbps;
+  if (started.has(key)) {
+    if (started.get(key) === latest) return;
+  }
+  showErr("");
+  setWorking(true);
+  $("what").textContent = "STARTING"; $("pct").textContent = ""; setBusy();
+  try {
+    let id = started.get(key);
+    if (!id) {
+      const r = await fetch("api/convert", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: link, kbps }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "Something went wrong.");
+      id = j.id; started.set(key, id);
+    }
+    latest = id;
+    await watch(id, key);
+  } catch (e) {
+    if (!latest || latest === started.get(key) || !started.get(key)) { showErr(e.message); setWorking(false); }
+    started.delete(key);
+  }
+}
+
+async function watch(id, key) {
+  for (let first = true; ; first = false) {
+    await new Promise(r => setTimeout(r, first ? 250 : 400));
+    const r = await fetch("api/job/" + id, { cache: "no-store" });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "Lost track of that one.");
+    if (id !== latest) return;  // a newer link took over
+    if (j.state === "done") { finish(id, j); return; }
+    if (j.state === "error") throw new Error(j.error || "Something went wrong.");
+    $("what").textContent = WORDS[j.state] || "WORKING";
+    if (j.state === "downloading" && j.progress > 0) {
+      setBar(j.progress); $("pct").textContent = j.progress + "%"; tapeState.p = j.progress / 100 * 0.8;
+    } else if (j.state === "converting") {
+      setBusy(); $("pct").textContent = ""; tapeState.p = 0.9;
+    } else setBusy();
+    animate();
+  }
+}
+
+function finish(id, j) {
+  setBar(100); tapeState.p = 1;
+  setTimeout(() => setWorking(false), 250);
+  tapeState.speed = 0; animate();
+  if (document.querySelector(`[data-id="${id}"]`)) return;
+  const row = document.createElement("div");
+  row.className = "item"; row.dataset.id = id;
+  const t = document.createElement("div");
+  t.className = "t"; t.textContent = j.title || j.name || "audio"; t.title = t.textContent;
+  const a = document.createElement("a");
+  a.href = "api/file/" + id; a.download = j.name || ""; a.setAttribute("aria-label", "Download");
+  a.innerHTML = '<svg width="24" height="28" viewBox="0 0 6 7" shape-rendering="crispEdges"><path fill="#020b04" d="M2 0h2v3h2v1H5v1H4v1H2V5H1V4H0V3h2zM0 6h6v1H0z"/></svg>';
+  row.append(t, a);
+  $("list").prepend(row);
+  a.click();
+  $("url").value = "";
+}
+
+let typing = null;
+$("url").addEventListener("input", () => {
+  clearTimeout(typing);
+  typing = setTimeout(() => { if (ID_RE.test($("url").value)) start(); }, 150);
+});
+$("form").addEventListener("submit", e => { e.preventDefault(); start(); });
+$("paste").onclick = async () => {
+  try { $("url").value = (await navigator.clipboard.readText()).trim(); start(); } catch { $("url").focus(); }
+};
+document.querySelectorAll(".q").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".q").forEach(o => o.classList.toggle("on", o === b));
+  kbps = b.dataset.q; drawTape();
+  if (ID_RE.test($("url").value)) start();
+});
+
+fetch("api/health", { cache: "no-store" }).then(r => { offline = !r.ok; }).catch(() => { offline = true; }).then(() => {
+  cv.classList.toggle("off", offline);
+  if (offline) showErr("The PC that does the converting is off right now.");
+});
+</script>
+</body>
+</html>

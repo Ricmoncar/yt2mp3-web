@@ -23,14 +23,15 @@ PORT = int(os.environ.get("PORT", "7860"))
 FFMPEG = os.environ.get("FFMPEG_DIR") or None
 KEEP_SECONDS = 15 * 60
 MAX_SECONDS = 3 * 60 * 60  # longest video we take
-MAX_RUNNING = 3
-PER_IP_PER_HOUR = 30
+MAX_RUNNING = 4
+PER_IP_PER_HOUR = 60  # the page starts a job as soon as a link is pasted
 QUALITIES = {"320", "256", "192", "128"}
 
 jobs = {}
 lock = threading.Lock()
 slots = threading.Semaphore(MAX_RUNNING)
 recent = {}  # ip -> [timestamps]
+by_video = {}  # (video id, kbps) -> job id, so the same request reuses a running or finished job
 
 # YouTube often asks cloud servers to "sign in to confirm you're not a bot"; some player clients get past it
 CLIENT_TRIES = [[], ["tv_simply"], ["web_embedded"], ["mweb"], ["android_vr"], ["tv"], ["ios"]]
@@ -44,6 +45,11 @@ def js_runtimes():
         if shutil.which(name):
             return {name: {}}
     return None
+
+
+def video_id(link):
+    m = re.search(r"(?:v=|youtu\.be/|shorts/|live/|embed/)([A-Za-z0-9_-]{11})", link)
+    return m.group(1) if m else None
 
 
 def clean_link(link):
@@ -121,6 +127,8 @@ def run(job_id, link, kbps):
             {"key": "EmbedThumbnail"},
         ],
     }
+    # LAME quality 7 encodes about twice as fast; at these bitrates it sounds the same
+    opts["postprocessor_args"] = {"extractaudio": ["-compression_level", "7"]}
     if FFMPEG:
         opts["ffmpeg_location"] = FFMPEG
     rt = js_runtimes()
@@ -168,6 +176,8 @@ def sweeper():
             old = [k for k, j in jobs.items() if now - j["made"] > KEEP_SECONDS]
             for k in old:
                 jobs.pop(k, None)
+            for key in [key for key, jid in by_video.items() if jid not in jobs]:
+                by_video.pop(key, None)
         for k in old:
             shutil.rmtree(os.path.join(WORK, k), ignore_errors=True)
 
@@ -227,7 +237,7 @@ class Handler(BaseHTTPRequestHandler):
             with open(job["file"], "rb") as f:
                 shutil.copyfileobj(f, self.wfile)
             return
-        if path == "/health":
+        if path in ("/health", "/api/health"):
             return self.send_json(200, {"ok": True})
         self.send_json(404, {"error": "not found"})
 
@@ -245,10 +255,17 @@ class Handler(BaseHTTPRequestHandler):
         kbps = str(data.get("kbps", "320"))
         if kbps not in QUALITIES:
             kbps = "320"
+        vid = video_id(link)
+        key = (vid, kbps)
+        old = by_video.get(key) if vid else None
+        if old and old in jobs and jobs[old].get("state") != "error":
+            return self.send_json(200, {"id": old})
         if not allowed(self.ip()):
             return self.send_json(429, {"error": "Too many conversions this hour. Try again later."})
         job_id = uuid.uuid4().hex
         jobs[job_id] = {"state": "queued", "progress": 0, "made": time.time()}
+        if vid:
+            by_video[key] = job_id
         threading.Thread(target=run, args=(job_id, link, kbps), daemon=True).start()
         self.send_json(200, {"id": job_id})
 
