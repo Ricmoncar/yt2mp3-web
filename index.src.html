@@ -36,12 +36,24 @@ h1 {
   filter: drop-shadow(0 6px 0 #0f3a1c) drop-shadow(6px 6px 0 #000);
   user-select: none;
 }
+.panel { width: 100%; filter: drop-shadow(8px 8px 0 #000); }
 .frame {
   width: 100%; padding: 20px; background: var(--d1);
   box-shadow: 0 -4px var(--k), 0 4px var(--k), -4px 0 var(--k), 4px 0 var(--k),
     inset 4px 4px var(--m1), inset -4px -4px #03100a;
-  filter: drop-shadow(8px 8px 0 #000);
 }
+.tabs { display: flex; gap: 8px; margin-bottom: 4px; align-items: flex-end; }
+.tab, .tab:active {
+  height: 40px; padding: 0 14px; display: flex; align-items: center; gap: 8px; top: 0;
+  background: var(--d2); color: var(--m2);
+  box-shadow: inset 4px 4px var(--m1), inset -4px 0 #04140a, 0 -4px var(--k), -4px 0 var(--k), 4px 0 var(--k);
+}
+.tab:hover { background: #154a24; color: var(--l1); }
+.tab.on, .tab.on:active, .tab.on:hover {
+  height: 52px; margin-bottom: -8px; padding-bottom: 8px; z-index: 1; background: var(--d1); color: var(--l2);
+  box-shadow: inset 4px 4px var(--m1), 0 -4px var(--k), -4px 0 var(--k), 4px 0 var(--k);
+}
+.tab svg { display: block; }
 form { display: flex; gap: 12px; }
 input[type=text] {
   flex: 1; min-width: 0; height: 52px; border: 0; outline: 0; padding: 0 14px;
@@ -64,7 +76,9 @@ button:active, button.on:active { top: 2px; box-shadow: inset 4px 4px var(--m1),
 .q { height: 36px; padding: 0 10px; background: var(--d2); color: var(--m2); box-shadow: inset 4px 4px var(--m1), inset -4px -4px #04140a; }
 .q:hover { background: #154a24; color: var(--l1); }
 .q.on { background: var(--l1); color: var(--k); box-shadow: inset 4px 4px var(--l2), inset -4px -4px var(--m1); }
+#qs { display: contents; }
 .unit { color: var(--m2); margin-left: 2px; }
+.item .k { color: var(--m2); font-size: 20px; }
 #paste { margin-left: auto; width: 44px; height: 36px; padding: 0; background: var(--d2); box-shadow: inset 4px 4px var(--m1), inset -4px -4px #04140a; }
 #paste:hover { background: #154a24; }
 #paste svg { display: block; margin: auto; }
@@ -99,18 +113,20 @@ button:active, button.on:active { top: 2px; box-shadow: inset 4px 4px var(--m1),
 <body>
 <main>
   <canvas id="tape" width="64" height="40"></canvas>
-  <h1>YT2MP3</h1>
+  <h1 id="title">YT2MP3</h1>
+  <div class="panel">
+  <div class="tabs" role="tablist">
+    <button type="button" class="tab" data-kind="mp3" role="tab"><svg width="18" height="21" viewBox="0 0 6 7" shape-rendering="crispEdges"><path fill="currentColor" d="M3 0h1v5H3zM4 0h1v1H4zM5 1h1v2H5zM1 4h2v1H1zM0 5h4v1H0zM1 6h2v1H1z"/></svg>MP3</button>
+    <button type="button" class="tab" data-kind="mp4" role="tab"><svg width="24" height="18" viewBox="0 0 8 6" shape-rendering="crispEdges"><path fill="currentColor" fill-rule="evenodd" d="M0 0h8v6H0zM1 1h1v1H1zM1 4h1v1H1zM6 1h1v1H6zM6 4h1v1H6zM3 1h2v4H3z"/></svg>MP4</button>
+  </div>
   <div class="frame">
     <form id="form" autocomplete="off">
       <input type="text" id="url" placeholder="paste a link" spellcheck="false" inputmode="url" aria-label="YouTube link">
       <button id="go" type="submit" aria-label="Convert"><svg width="28" height="28" viewBox="0 0 7 7" shape-rendering="crispEdges"><path fill="#020b04" d="M1 0h2v1h1v1h1v1h1v1H5v1H4v1H3v1H1V6h1V5h1V4h1V3H3V2H2V1H1z"/><path fill="#d4ffc2" d="M2 1h1v1H2z"/></svg></button>
     </form>
     <div class="row2">
-      <button type="button" class="q on" data-q="320">320</button>
-      <button type="button" class="q" data-q="256">256</button>
-      <button type="button" class="q" data-q="192">192</button>
-      <button type="button" class="q" data-q="128">128</button>
-      <span class="unit">kbps</span>
+      <span id="qs"></span>
+      <span class="unit" id="unit">kbps</span>
       <button type="button" id="paste" aria-label="Paste"><svg width="24" height="28" viewBox="0 0 6 7" shape-rendering="crispEdges"><path fill="#45c14f" d="M0 1h6v6H0z"/><path fill="#8af27a" d="M0 1h6v1H0zM0 1h1v6H0z"/><path fill="#020b04" d="M2 0h2v2H2zM1 3h4v1H1zM1 5h3v1H1z"/></svg></button>
     </div>
     <div id="status">
@@ -120,14 +136,23 @@ button:active, button.on:active { top: 2px; box-shadow: inset 4px 4px var(--m1),
     <div id="err"></div>
     <div id="list"></div>
   </div>
+  </div>
 </main>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const ID_RE = /(?:v=|youtu\.be\/|shorts\/|live\/|embed\/)([A-Za-z0-9_-]{11})/;
 const WORDS = { queued: "IN LINE", starting: "STARTING", downloading: "DOWNLOADING", converting: "CONVERTING" };
-let kbps = "320", latest = null, offline = false;
-const started = new Map();  // video id + kbps -> job id
+const QUAL = { mp3: ["320", "256", "192", "128"], mp4: ["1080", "720", "480", "360"] };
+const UNIT = { mp3: "kbps", mp4: "p" };
+const q = { mp3: "320", mp4: "1080" };
+let kind = "mp3", latest = null, offline = false;
+try {
+  const saved = JSON.parse(localStorage.getItem("yt2") || "{}");
+  if (saved.kind in QUAL) kind = saved.kind;
+  for (const k in QUAL) if (saved.q && QUAL[k].includes(saved.q[k])) q[k] = saved.q[k];
+} catch {}
+const started = new Map();  // video id + kind + quality -> job id
 
 // ---------------------------------------------------------------- the cassette (64 x 40, drawn by hand each frame)
 const cv = $("tape"), cx = cv.getContext("2d"), W = 64, H = 40;
@@ -144,6 +169,80 @@ const tapeState = { spin: 0, speed: 0, p: 0, shown: 0 };
 
 function drawTape() {
   buf.fill(0);
+  if (kind === "mp4") drawVHS(); else drawCassette();
+  cx.putImageData(img, 0, 0);
+}
+
+// spinning hub: light rim, three teeth turning with the tape
+function hub(rx, ry) {
+  for (let y = ry - 4; y <= ry + 4; y++) for (let x = rx - 4; x <= rx + 4; x++) {
+    const dx = x + 0.5 - rx, dy = y + 0.5 - ry, d = Math.hypot(dx, dy);
+    if (d > 3.3) continue;
+    let c;
+    if (d > 2.4) c = (dx + dy < 0) ? C.l2 : C.l1;
+    else if (d < 0.9) c = C.k;
+    else {
+      const a = Math.atan2(dy, dx) - tapeState.spin;
+      const near = Math.abs(((a % (Math.PI * 2 / 3)) + Math.PI * 2 / 3) % (Math.PI * 2 / 3) - Math.PI / 3);
+      c = near < 0.45 ? C.hl : C.d2;
+    }
+    px(x, y, c);
+  }
+}
+
+// wound tape seen through a window, ringed so the packs read as round
+function packs(reels, WX, WY, WW, WH) {
+  for (const [rx, ry, R] of reels) {
+    for (let y = WY; y < WY + WH; y++) for (let x = WX; x < WX + WW; x++) {
+      const dx = x + 0.5 - rx, dy = y + 0.5 - ry, d = Math.hypot(dx, dy);
+      if (d > R) continue;
+      let c = (Math.floor(d * 1.3) % 2) ? C.t2 : C.t1;
+      if (d > R - 1) c = (dx + dy < 0) ? C.t3 : C.t2;
+      px(x, y, c);
+    }
+  }
+}
+
+function drawVHS() {
+  // body: dark shell, chamfered, lit from the top left
+  const X0 = 1, X1 = 62, Y0 = 4, Y1 = 36;
+  for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) {
+    const ex = Math.min(x - X0, X1 - x), ey = Math.min(y - Y0, Y1 - y);
+    if (ex + ey < 2) continue;
+    let c = C.d2;
+    if (ex === 0 || ey === 0 || ex + ey === 2) c = C.k;
+    else if (y === Y0 + 1) c = C.m2;
+    else if (x === X0 + 1 || y === Y0 + 2) c = C.m1;
+    else if (y === Y1 - 1 || x === X1 - 1) c = C.d1;
+    px(x, y, c);
+  }
+  px(3, 5, C.l1); px(4, 5, C.l1); px(3, 6, C.m2);
+  // long label with a green spine stripe
+  rect(5, 7, 54, 12, C.k);
+  rect(6, 8, 52, 10, C.hl);
+  rect(6, 17, 52, 1, C.hl2); rect(57, 8, 1, 10, C.hl2);
+  rect(6, 8, 3, 10, C.l1); rect(6, 8, 1, 10, C.l2); rect(8, 8, 1, 10, C.m2);
+  stamp("MP4", 11, 16, C.k, "left"); stamp(q.mp4, 55, 16, C.m2, "right");
+  // side grips
+  for (const gx of [3, 54]) for (const gy of [21, 24, 27]) { rect(gx, gy, 6, 1, C.d1); rect(gx, gy + 1, 6, 1, C.m1); }
+  // window, sunk into the shell
+  const WX = 13, WY = 21, WW = 38, WH = 8;
+  rect(WX - 2, WY - 2, WW + 4, WH + 4, C.m1);
+  rect(WX - 2, WY - 2, WW + 3, 1, C.d1); rect(WX - 2, WY - 2, 1, WH + 3, C.d1);
+  rect(WX - 1, WY - 1, WW + 2, WH + 2, C.k);
+  const p = tapeState.shown;
+  const reels = [[22, 25, 3.4 + 5.4 * (1 - p)], [42, 25, 3.4 + 5.4 * p]];
+  packs(reels, WX, WY, WW, WH);
+  for (const [rx, ry] of reels) hub(rx, ry);
+  for (let i = 0; i < 7; i++) { px(WX + 2 + i, WY + 7 - i, C.gl); px(WX + 3 + i, WY + 7 - i, C.gl); }
+  for (let i = 0; i < 5; i++) px(WX + 31 + i, WY + 5 - i, C.gl);
+  // the front flap along the bottom, ribbed
+  rect(2, 32, 60, 1, C.k);
+  for (let y = 33; y < 36; y++) for (let x = 2; x < 61; x++) px(x, y, y === 33 ? C.m1 : (x % 3 === 0 ? C.d1 : C.d2));
+  px(2, 33, C.m2);
+}
+
+function drawCassette() {
   // body with chamfered corners
   for (let y = 2; y < 38; y++) for (let x = 2; x < 62; x++) {
     const cut = Math.min(x - 2, 61 - x, y - 2, 37 - y);
@@ -178,33 +277,10 @@ function drawTape() {
   rect(WX, WY, WW, WH, C.k);
   const p = tapeState.shown;
   const reels = [[23, 20, 3 + 4.6 * (1 - p)], [40, 20, 3 + 4.6 * p]];
-  for (const [rx, ry, R] of reels) {
-    for (let y = WY; y < WY + WH; y++) for (let x = WX; x < WX + WW; x++) {
-      const dx = x + 0.5 - rx, dy = y + 0.5 - ry, d = Math.hypot(dx, dy);
-      if (d > R) continue;
-      let c = (Math.floor(d * 1.3) % 2) ? C.t2 : C.t1;
-      if (d > R - 1) c = (dx + dy < 0) ? C.t3 : C.t2;
-      px(x, y, c);
-    }
-  }
+  packs(reels, WX, WY, WW, WH);
   // tape running along the bottom of the window
   rect(WX, WY + WH - 1, WW, 1, C.t2);
-  // hubs with spinning teeth
-  for (const [rx, ry] of reels) {
-    for (let y = ry - 4; y <= ry + 4; y++) for (let x = rx - 4; x <= rx + 4; x++) {
-      const dx = x + 0.5 - rx, dy = y + 0.5 - ry, d = Math.hypot(dx, dy);
-      if (d > 3.3) continue;
-      let c;
-      if (d > 2.4) c = (dx + dy < 0) ? C.l2 : C.l1;
-      else if (d < 0.9) c = C.k;
-      else {
-        const a = Math.atan2(dy, dx) - tapeState.spin;
-        const near = Math.abs(((a % (Math.PI * 2 / 3)) + Math.PI * 2 / 3) % (Math.PI * 2 / 3) - Math.PI / 3);
-        c = near < 0.45 ? C.hl : C.d2;
-      }
-      px(x, y, c);
-    }
-  }
+  for (const [rx, ry] of reels) hub(rx, ry);
   // glass glare
   for (let i = 0; i < 7; i++) { px(WX + 2 + i, WY + 6 - i, C.gl); px(WX + 3 + i, WY + 6 - i, C.gl); }
   for (let i = 0; i < 4; i++) px(WX + 28 + i, WY + 3 - i, C.gl);
@@ -223,8 +299,7 @@ function drawTape() {
   for (const hx of [28, 34]) { rect(hx, 30, 2, 3, C.k); px(hx + 1, 32, C.m1); }
   // outline the head block's base against the body
   rect(16, 37, 32, 1, C.k);
-  stamp("MP3", 11, 16, C.k, "left"); stamp(kbps, 54, 16, C.m2, "right");
-  cx.putImageData(img, 0, 0);
+  stamp("MP3", 11, 16, C.k, "left"); stamp(q.mp3, 54, 16, C.m2, "right");
 }
 // the few letters the label needs, straight from the Pix font's grid
 const GL = {"M":"#...#/##.##/#.#.#/#.#.#/#...#/#...#/#...#","P":"####./#...#/#...#/####./#..../#..../#....","3":"####./....#/....#/.###./....#/....#/####.","0":".###./#...#/#..##/#.#.#/##..#/#...#/.###.","1":"..#../.##../..#../..#../..#../..#../.###.","2":".###./#...#/....#/...#./..#../.#.../#####","4":"...#./..##./.#.#./#..#./#####/...#./...#.","5":"#####/#..../####./....#/....#/#...#/.###.","6":"..##./.#.../#..../####./#...#/#...#/.###.","7":"#####/....#/...#./..#../.#.../.#.../.#...","8":".###./#...#/#...#/.###./#...#/#...#/.###.","9":".###./#...#/#...#/.####/....#/...#./.##.."};
@@ -283,7 +358,7 @@ async function start() {
   const link = $("url").value.trim();
   const m = link.match(ID_RE);
   if (!m) { if (link) showErr("That isn't a YouTube link."); return; }
-  const key = m[1] + kbps;
+  const key = m[1] + kind + q[kind];
   if (started.has(key)) {
     if (started.get(key) === latest) return;
   }
@@ -293,7 +368,7 @@ async function start() {
   try {
     let id = started.get(key);
     if (!id) {
-      const r = await fetch("api/convert", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: link, kbps }) });
+      const r = await fetch("api/convert", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: link, kind, q: q[kind] }) });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || "Something went wrong.");
       id = j.id; started.set(key, id);
@@ -333,11 +408,13 @@ function finish(id, j) {
   const row = document.createElement("div");
   row.className = "item"; row.dataset.id = id;
   const t = document.createElement("div");
-  t.className = "t"; t.textContent = j.title || j.name || "audio"; t.title = t.textContent;
+  t.className = "t"; t.textContent = j.title || j.name || "file"; t.title = t.textContent;
+  const tag = document.createElement("span");
+  tag.className = "k"; tag.textContent = (j.name || "").toLowerCase().endsWith(".mp4") ? "MP4" : "MP3";
   const a = document.createElement("a");
   a.href = "api/file/" + id; a.download = j.name || ""; a.setAttribute("aria-label", "Download");
   a.innerHTML = '<svg width="24" height="28" viewBox="0 0 6 7" shape-rendering="crispEdges"><path fill="#020b04" d="M2 0h2v3h2v1H5v1H4v1H2V5H1V4H0V3h2zM0 6h6v1H0z"/></svg>';
-  row.append(t, a);
+  row.append(t, tag, a);
   $("list").prepend(row);
   a.click();
   $("url").value = "";
@@ -352,11 +429,31 @@ $("form").addEventListener("submit", e => { e.preventDefault(); start(); });
 $("paste").onclick = async () => {
   try { $("url").value = (await navigator.clipboard.readText()).trim(); start(); } catch { $("url").focus(); }
 };
-document.querySelectorAll(".q").forEach(b => b.onclick = () => {
-  document.querySelectorAll(".q").forEach(o => o.classList.toggle("on", o === b));
-  kbps = b.dataset.q; drawTape();
-  if (ID_RE.test($("url").value)) start();
+function save() { try { localStorage.setItem("yt2", JSON.stringify({ kind, q })); } catch {} }
+function again() { if (ID_RE.test($("url").value)) start(); }
+function setKind(k) {
+  kind = k;
+  document.querySelectorAll(".tab").forEach(t => { t.classList.toggle("on", t.dataset.kind === k); t.setAttribute("aria-selected", t.dataset.kind === k); });
+  const qs = $("qs");
+  qs.textContent = "";
+  for (const v of QUAL[k]) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "q" + (v === q[k] ? " on" : ""); b.textContent = v;
+    b.onclick = () => {
+      qs.querySelectorAll(".q").forEach(o => o.classList.toggle("on", o === b));
+      q[kind] = v; save(); drawTape(); again();
+    };
+    qs.append(b);
+  }
+  $("unit").textContent = UNIT[k];
+  $("title").textContent = document.title = "YT2" + k.toUpperCase();
+  drawTape();
+}
+document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
+  if (t.dataset.kind === kind) return;
+  setKind(t.dataset.kind); save(); again();
 });
+setKind(kind);
 
 fetch("api/health", { cache: "no-store" }).then(r => { offline = !r.ok; }).catch(() => { offline = true; }).then(() => {
   cv.classList.toggle("off", offline);

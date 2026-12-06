@@ -22,16 +22,16 @@ os.makedirs(WORK, exist_ok=True)
 PORT = int(os.environ.get("PORT", "7860"))
 FFMPEG = os.environ.get("FFMPEG_DIR") or None
 KEEP_SECONDS = 15 * 60
-MAX_SECONDS = 3 * 60 * 60  # longest video we take
+MAX_SECONDS = {"mp3": 3 * 60 * 60, "mp4": 60 * 60}  # longest video we take, per kind
 MAX_RUNNING = 4
 PER_IP_PER_HOUR = 60  # the page starts a job as soon as a link is pasted
-QUALITIES = {"320", "256", "192", "128"}
+QUALITIES = {"mp3": ["320", "256", "192", "128"], "mp4": ["1080", "720", "480", "360"]}
 
 jobs = {}
 lock = threading.Lock()
 slots = threading.Semaphore(MAX_RUNNING)
 recent = {}  # ip -> [timestamps]
-by_video = {}  # (video id, kbps) -> job id, so the same request reuses a running or finished job
+by_video = {}  # (video id, kind, quality) -> job id, so the same request reuses a running or finished job
 
 # YouTube often asks cloud servers to "sign in to confirm you're not a bot"; some player clients get past it
 CLIENT_TRIES = [[], ["tv_simply"], ["web_embedded"], ["mweb"], ["android_vr"], ["tv"], ["ios"]]
@@ -84,51 +84,73 @@ def short_error(err):
     if "video unavailable" in low or "not available" in low:
         return "That video isn't available."
     if "too long" in low or "duration" in low:
-        return "That video is too long (3 hours max)."
+        return "That video is too long (3 hours max for MP3, 1 hour for MP4)."
     text = re.sub(r"\x1b\[[0-9;]*m", "", text).replace("ERROR: ", "")
     return text[:220]
 
 
-def run(job_id, link, kbps):
+def run(job_id, link, kind, q):
     job = jobs[job_id]
     folder = os.path.join(WORK, job_id)
     os.makedirs(folder, exist_ok=True)
 
+    parts = []  # files downloaded so far; an MP4 is a video stream then an audio stream
+
     def hook(d):
+        name = d.get("filename") or ""
+        if name not in parts:
+            parts.append(name)
+        # video stream = 0..88 %, audio stream = 88..100 %
+        lo, hi = (0, 100) if kind == "mp3" else ((0, 88) if parts.index(name) == 0 else (88, 100))
         if d.get("status") == "downloading":
             total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
             if total:
-                job["progress"] = round(100 * d.get("downloaded_bytes", 0) / total)
+                job["progress"] = round(lo + (hi - lo) * d.get("downloaded_bytes", 0) / total)
             job["state"] = "downloading"
         elif d.get("status") == "finished":
+            job["progress"] = hi
+            if hi == 100:
+                job["state"] = "converting"
+
+    def pp_hook(d):
+        if d.get("status") == "started" and d.get("postprocessor") in ("Merger", "ExtractAudio"):
             job["state"] = "converting"
-            job["progress"] = 100
 
     def too_long(info, *, incomplete):
         dur = info.get("duration")
-        if dur and dur > MAX_SECONDS:
+        if dur and dur > MAX_SECONDS[kind]:
             return "The video is too long"
         return None
 
     opts = {
-        "format": "bestaudio/best",
         "outtmpl": os.path.join(folder, "%(title).150B.%(ext)s"),
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
         "noprogress": True,
         "progress_hooks": [hook],
+        "postprocessor_hooks": [pp_hook],
         "match_filter": too_long,
         "writethumbnail": True,
-        "postprocessors": [
-            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": kbps},
+    }
+    if kind == "mp3":
+        opts["format"] = "bestaudio/best"
+        opts["postprocessors"] = [
+            {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": q},
             {"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"},
             {"key": "FFmpegMetadata"},
             {"key": "EmbedThumbnail"},
-        ],
-    }
-    # LAME quality 7 encodes about twice as fast; at these bitrates it sounds the same
-    opts["postprocessor_args"] = {"extractaudio": ["-compression_level", "7"]}
+        ]
+        # LAME quality 7 encodes about twice as fast; at these bitrates it sounds the same
+        opts["postprocessor_args"] = {"extractaudio": ["-compression_level", "7"]}
+    else:
+        # H.264 + AAC so it plays anywhere, and joining them is a copy, not a re-encode
+        opts["format"] = "bv*+ba/b"
+        opts["format_sort"] = ["vcodec:h264", f"res:{q}", "acodec:m4a"]
+        opts["merge_output_format"] = "mp4"
+        # no cover image inside videos: some players and sites read it as a second video track
+        opts["writethumbnail"] = False
+        opts["postprocessors"] = [{"key": "FFmpegMetadata"}]
     if FFMPEG:
         opts["ffmpeg_location"] = FFMPEG
     rt = js_runtimes()
@@ -156,12 +178,12 @@ def run(job_id, link, kbps):
                         raise
             if info is None:
                 raise last
-            job["title"] = info.get("title") or "audio"
-            mp3s = [f for f in os.listdir(folder) if f.lower().endswith(".mp3")]
-            if not mp3s:
-                raise RuntimeError("too long" if (info.get("duration") or 0) > MAX_SECONDS else "No MP3 came out.")
-            job["file"] = os.path.join(folder, mp3s[0])
-            job["name"] = mp3s[0]
+            job["title"] = info.get("title") or kind
+            outs = [f for f in os.listdir(folder) if f.lower().endswith("." + kind)]
+            if not outs:
+                raise RuntimeError("too long" if (info.get("duration") or 0) > MAX_SECONDS[kind] else f"No {kind.upper()} came out.")
+            job["file"] = os.path.join(folder, outs[0])
+            job["name"] = outs[0]
             job["state"] = "done"
         except Exception as e:  # noqa: BLE001
             job["state"] = "error"
@@ -230,7 +252,7 @@ class Handler(BaseHTTPRequestHandler):
             name = job["name"]
             ascii_name = re.sub(r"[^A-Za-z0-9 ._()-]", "_", name)
             self.send_response(200)
-            self.send_header("Content-Type", "audio/mpeg")
+            self.send_header("Content-Type", "video/mp4" if name.lower().endswith(".mp4") else "audio/mpeg")
             self.send_header("Content-Length", str(size))
             self.send_header("Content-Disposition", f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}")
             self.end_headers()
@@ -252,11 +274,12 @@ class Handler(BaseHTTPRequestHandler):
         link = clean_link(data.get("url"))
         if not link:
             return self.send_json(400, {"error": "That isn't a YouTube link."})
-        kbps = str(data.get("kbps", "320"))
-        if kbps not in QUALITIES:
-            kbps = "320"
+        kind = data.get("kind") if data.get("kind") in QUALITIES else "mp3"
+        q = str(data.get("q") or data.get("kbps") or QUALITIES[kind][0])
+        if q not in QUALITIES[kind]:
+            q = QUALITIES[kind][0]
         vid = video_id(link)
-        key = (vid, kbps)
+        key = (vid, kind, q)
         old = by_video.get(key) if vid else None
         if old and old in jobs and jobs[old].get("state") != "error":
             return self.send_json(200, {"id": old})
@@ -266,7 +289,7 @@ class Handler(BaseHTTPRequestHandler):
         jobs[job_id] = {"state": "queued", "progress": 0, "made": time.time()}
         if vid:
             by_video[key] = job_id
-        threading.Thread(target=run, args=(job_id, link, kbps), daemon=True).start()
+        threading.Thread(target=run, args=(job_id, link, kind, q), daemon=True).start()
         self.send_json(200, {"id": job_id})
 
 
