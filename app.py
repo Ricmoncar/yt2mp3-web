@@ -32,6 +32,10 @@ lock = threading.Lock()
 slots = threading.Semaphore(MAX_RUNNING)
 recent = {}  # ip -> [timestamps]
 
+# YouTube often asks cloud servers to "sign in to confirm you're not a bot"; some player clients get past it
+CLIENT_TRIES = [[], ["tv_simply"], ["web_embedded"], ["mweb"], ["android_vr"], ["tv"], ["ios"]]
+BOT_RE = re.compile(r"not a bot|sign in to confirm|429|po token", re.I)
+
 YT_HOSTS = ("youtube.com", "youtu.be", "music.youtube.com", "m.youtube.com", "www.youtube.com")
 
 
@@ -126,8 +130,24 @@ def run(job_id, link, kbps):
     with slots:
         job["state"] = "starting"
         try:
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(link, download=True)
+            info, last = None, None
+            for clients in CLIENT_TRIES:
+                o = dict(opts)
+                if clients:
+                    o["extractor_args"] = {"youtube": {"player_client": clients}}
+                try:
+                    with yt_dlp.YoutubeDL(o) as ydl:
+                        info = ydl.extract_info(link, download=True)
+                    job["client"] = ",".join(clients) or "default"
+                    break
+                except yt_dlp.utils.DownloadError as e:
+                    last = e
+                    job.setdefault("tries", []).append((",".join(clients) or "default") + ": " + str(e)[:160])
+                    print("try failed", clients, str(e)[:300], flush=True)
+                    if not BOT_RE.search(str(e)):
+                        raise
+            if info is None:
+                raise last
             job["title"] = info.get("title") or "audio"
             mp3s = [f for f in os.listdir(folder) if f.lower().endswith(".mp3")]
             if not mp3s:
@@ -187,7 +207,7 @@ class Handler(BaseHTTPRequestHandler):
             job = jobs.get(m.group(1))
             if not job:
                 return self.send_json(404, {"error": "That job expired. Convert it again."})
-            return self.send_json(200, {k: job.get(k) for k in ("state", "progress", "title", "error", "name")})
+            return self.send_json(200, {k: job.get(k) for k in ("state", "progress", "title", "error", "name", "client", "tries")})
         m = re.match(r"^/api/file/([0-9a-f]{32})$", path)
         if m:
             job = jobs.get(m.group(1))
